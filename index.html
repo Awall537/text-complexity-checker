@@ -1,0 +1,811 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Text Complexity Checker</title>
+<meta name="description" content="A local, single-file tool for exploring readability, sentence-level complexity, structure, and language patterns in pasted text.">
+<style>
+:root{
+  --paper:#F7F8F6; --pane:#FFFFFF; --ink:#223034; --muted:#5C6B70; --faint:#8A979B;
+  --line:#DDE3E0; --accent:#3E6B72; --accent-soft:#E4EDEC;
+  --ok:#6F9B7E; --ok-bg:#EAF2EC;
+  --guard:#4D8790;
+  --warn:#C99A3C; --warn-bg:#F7EFDD;
+  --high:#C8783F;
+  --hot:#B85C38; --hot-bg:#F6E5DC;
+  --mono:ui-monospace,"Cascadia Code",Consolas,monospace;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  --sans:"Segoe UI",system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--paper);color:var(--ink);font-family:var(--sans);line-height:1.5;font-size:15px}
+a{color:var(--accent)}
+header{border-bottom:1px solid var(--line);background:var(--pane);padding:18px 26px;display:flex;flex-wrap:wrap;gap:14px;align-items:baseline}
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint)}
+header h1{font-family:var(--serif);font-weight:600;font-size:26px;margin:0;letter-spacing:-.01em}
+header .sub{color:var(--muted);font-size:13px;flex:1 1 260px}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+select,button{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;background:var(--pane);color:var(--ink);padding:7px 12px;cursor:pointer}
+select:focus-visible,button:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:hover{border-color:var(--accent)}
+main{max-width:1480px;margin:0 auto;padding:20px 26px 60px;display:grid;grid-template-columns:minmax(320px,5fr) minmax(380px,7fr);gap:20px;align-items:start}
+@media(max-width:980px){main{grid-template-columns:1fr}}
+.card{background:var(--pane);border:1px solid var(--line);border-radius:12px}
+.card h2{font-family:var(--serif);font-size:16px;font-weight:600;margin:0;padding:12px 16px;border-bottom:1px solid var(--line)}
+.card .body{padding:14px 16px}
+textarea{width:100%;min-height:340px;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:12px;font:14px/1.6 var(--sans);color:var(--ink);background:#FDFDFC}
+.inputmeta{display:flex;justify-content:space-between;color:var(--faint);font-size:12px;font-family:var(--mono);margin-top:8px}
+.stack{display:grid;gap:20px}
+/* verdict */
+.verdict{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+.gauge{width:120px;height:120px;flex:none}
+.verdict .word{font-family:var(--serif);font-size:30px;font-weight:600;letter-spacing:-.01em}
+.verdict .expl{color:var(--muted);font-size:13px;max-width:46ch}
+.compbars{margin-top:14px;display:grid;gap:8px}
+.compbar{display:grid;grid-template-columns:170px 1fr 42px;gap:10px;align-items:center;font-size:12.5px}
+.compbar .track{height:8px;border-radius:4px;background:var(--paper);border:1px solid var(--line);overflow:hidden}
+.compbar .fill{display:block;height:100%;border-radius:4px;background:var(--accent)}
+.compbar .num{font-family:var(--mono);color:var(--muted);text-align:right}
+.compbar{cursor:pointer;border-radius:6px;padding:3px 4px;margin:0 -4px}
+.compbar:hover{background:var(--accent-soft)}
+.compbar.pulse{animation:pulseBg 1s ease}
+@keyframes pulseBg{0%{background:var(--accent-soft)}100%{background:transparent}}
+/* anchors */
+.anchors{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
+.anchors .lbl{font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.1em;font-family:var(--mono);margin-bottom:8px}
+.anchorrow{display:flex;flex-wrap:wrap;gap:7px}
+.anchorbtn{border:1px solid var(--line);border-radius:8px;background:#FDFDFC;padding:6px 10px;font-size:12px;cursor:pointer;text-align:left;line-height:1.3;color:var(--ink)}
+.anchorbtn:hover{border-color:var(--accent);background:var(--accent-soft)}
+.anchorbtn .t{font-family:var(--serif);font-weight:600;display:block}
+.anchorbtn .n{color:var(--faint);font-family:var(--mono);font-size:10.5px}
+.anchorbtn.here{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.youtick{filter:drop-shadow(0 0 2px rgba(0,0,0,.25))}
+/* tiles */
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
+.tile{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#FDFDFC}
+.tile .v{font-family:var(--mono);font-size:19px;font-weight:600}
+.tile .k{font-size:11px;color:var(--muted);margin-top:2px;line-height:1.3}
+.tile.flag .v{color:var(--hot)}
+.tile.good .v{color:var(--ok)}
+/* highlighted text + spine */
+.readwrap{display:grid;grid-template-columns:26px 1fr;gap:12px}
+#spine{display:flex;flex-direction:column;gap:1px;position:sticky;top:12px;max-height:calc(100vh - 60px)}
+#spine .cell{flex:1 1 auto;min-height:3px;border-radius:2px;background:var(--line);cursor:pointer;border:none;padding:0}
+#reader{font-family:var(--serif);font-size:15.5px;line-height:1.75;max-height:560px;overflow-y:auto;padding-right:8px}
+#reader p{margin:0 0 1em}
+.s{border-radius:3px;padding:1px 0;cursor:pointer}
+.s.sev1{background:var(--warn-bg);box-shadow:inset 0 -2px 0 var(--warn)}
+.s.sev2{background:var(--hot-bg);box-shadow:inset 0 -2px 0 var(--hot)}
+.s.active{outline:2px solid var(--accent)}
+.s:hover{filter:brightness(0.97)}
+mark.term-hl{background:#FDE9A8;border-radius:2px;padding:0 1px}
+mark.term-hl.flash{animation:markFlash 1.1s ease}
+@keyframes markFlash{0%{background:#F3C449}100%{background:#FDE9A8}}
+.legend{display:flex;gap:16px;font-size:12px;color:var(--muted);margin-bottom:10px;flex-wrap:wrap}
+.legend .sw{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px;margin-right:5px}
+#inspector{border-top:1px dashed var(--line);margin-top:12px;padding-top:10px;font-size:13px;color:var(--muted);min-height:20px}
+#inspector strong{color:var(--ink)}
+.fixcard{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:4px}
+.fixcard .fq{font-family:var(--serif);font-style:italic;font-size:13.5px;color:var(--ink);margin-bottom:8px}
+.fixcard ul{margin:0 0 10px;padding-left:18px;font-size:12.5px;color:var(--muted)}
+.fixcard ul li{margin-bottom:3px}
+.fixcard button{font-size:12px;padding:5px 10px}
+.judgment{border-top:1px solid var(--line);margin-top:10px;padding-top:9px}
+.judgment .label{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin-bottom:6px}
+.judgment-row{display:flex;gap:6px;flex-wrap:wrap}
+.judgment-btn.active{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent) inset}
+.s.judged-useful{outline:2px solid var(--ok)}
+.s.judged-intentional{outline:2px dashed var(--warn)}
+.s.judged-noise{outline:2px dotted var(--hot)}
+.review-summary{flex-basis:100%;font-size:12px;color:var(--muted);padding-top:2px}
+/* recommendations */
+.rec{border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:8px;padding:10px 14px;margin-bottom:10px;background:#FDFDFC}
+.rec.hot{border-left-color:var(--hot)}
+.rec.info{border-left-color:var(--ok)}
+.rec.pulse{animation:pulseBg 1s ease}
+.rec h3{margin:0 0 4px;font-size:14px;font-weight:600}
+.rec p{margin:0;font-size:13px;color:var(--muted)}
+.rec .ex{font-family:var(--serif);font-size:13px;color:var(--ink);background:var(--paper);border-radius:6px;padding:6px 9px;margin-top:7px;font-style:italic}
+/* flags */
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12.5px;background:#FDFDFC;cursor:pointer}
+.chip:hover{border-color:var(--accent);background:var(--accent-soft)}
+.chip b{font-family:var(--mono)}
+.chip.hot{border-color:var(--hot);color:var(--hot);background:var(--hot-bg)}
+.chip.warn{border-color:var(--warn);color:#8a6a20;background:var(--warn-bg)}
+.empty{color:var(--faint);font-size:13px;font-style:italic}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:9px 18px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none}
+.toast.show{opacity:1}
+footer{max-width:1480px;margin:0 auto;padding:0 26px 30px;color:var(--muted);font-size:12px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="eyebrow">experimental prototype · v1.2</div>
+    <h1>Text Complexity Checker</h1>
+  </div>
+  <div class="sub">Paste text for a directional review of readability, sentence-level complexity, structure, and language patterns. Nothing leaves this page.</div>
+  <div class="controls">
+    <label for="profile" class="eyebrow" style="letter-spacing:.08em">Target</label>
+    <select id="profile" aria-label="Target container profile">
+      <option value="general" selected>General audience</option>
+      <option value="session">Accessible handout</option>
+      <option value="copy">Web / product copy</option>
+      <option value="essay">Essay / blog</option>
+      <option value="technical">Technical / academic</option>
+    </select>
+    <button id="sampleBtn" type="button">Load sample</button>
+    <button id="clearBtn" type="button">Clear</button>
+  </div>
+</header>
+
+<main>
+  <div class="stack">
+    <section class="card">
+      <h2>Input</h2>
+      <div class="body">
+        <textarea id="input" placeholder="Paste the text you want evaluated. Analysis runs automatically as you type or paste." spellcheck="false"></textarea>
+        <div class="inputmeta"><span id="metaWords">0 words</span><span id="metaTime">~0 min read</span></div>
+      </div>
+    </section>
+
+    <section class="card" id="verdictCard" hidden>
+      <h2>Verdict</h2>
+      <div class="body">
+        <div class="verdict">
+          <svg class="gauge" viewBox="0 0 120 120" role="img" aria-label="Complexity score gauge">
+            <circle cx="60" cy="60" r="50" fill="none" stroke="var(--line)" stroke-width="10"/>
+            <circle id="gaugeArc" cx="60" cy="60" r="50" fill="none" stroke="var(--ok)" stroke-width="10"
+              stroke-linecap="round" stroke-dasharray="314.16" stroke-dashoffset="314.16" transform="rotate(-90 60 60)"/>
+            <text id="gaugeNum" x="60" y="58" text-anchor="middle" font-size="28" font-weight="700" font-family="var(--mono)" fill="var(--ink)">0</text>
+            <text x="60" y="78" text-anchor="middle" font-size="10" fill="var(--muted)">/ 100 complexity</text>
+            <g id="anchorTicks"></g>
+            <circle id="youTick" cx="60" cy="10" r="4.5" fill="var(--ink)" stroke="#fff" stroke-width="1.2" class="youtick" style="display:none"><title>Your text</title></circle>
+          </svg>
+          <div>
+            <div class="word" id="bandWord">—</div>
+            <div class="expl" id="bandExpl"></div>
+          </div>
+        </div>
+        <div class="compbars" id="compbars"></div>
+        <div class="anchors">
+          <div class="lbl">Where this lands — known texts, same scoring</div>
+          <div class="anchorrow" id="anchorRow"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="metricsCard" hidden>
+      <h2>Metrics</h2>
+      <div class="body"><div class="tiles" id="tiles"></div></div>
+    </section>
+
+    <section class="card" id="actionsCard" hidden>
+      <h2>Export</h2>
+      <div class="body actions">
+        <button class="primary" id="copyPrompt" type="button">Copy AI rewrite prompt</button>
+        <button id="copyReport" type="button">Copy report (Markdown)</button>
+        <button id="dlReport" type="button">Download report</button>
+        <div id="reviewSummary" class="review-summary"></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="stack">
+    <section class="card" id="readerCard" hidden>
+      <h2>Where it's heavy</h2>
+      <div class="body">
+        <div class="legend">
+          <span><span class="sw" style="background:var(--pane);border:1px solid var(--line)"></span>Reads fine</span>
+          <span><span class="sw" style="background:var(--warn-bg);border:1px solid var(--warn)"></span>Elevated load</span>
+          <span><span class="sw" style="background:var(--hot-bg);border:1px solid var(--hot)"></span>Heavy — fix first</span>
+          <span style="margin-left:auto">click a sentence or spine cell for details</span>
+        </div>
+        <div class="readwrap">
+          <nav id="spine" aria-label="Document load spine"></nav>
+          <div id="reader"></div>
+        </div>
+        <div id="inspector">Click any highlighted sentence to see what makes it heavy.</div>
+      </div>
+    </section>
+
+    <section class="card" id="recCard" hidden>
+      <h2>Recommendations</h2>
+      <div class="body" id="recs"></div>
+    </section>
+
+    <section class="card" id="flagCard" hidden>
+      <h2>Voice &amp; language flags</h2>
+      <div class="body">
+        <div class="chips" id="chips"></div>
+      </div>
+    </section>
+  </div>
+</main>
+<footer>Experimental, heuristic output: use these results as review signals, not as a validated measure of cognitive load, accessibility, comprehension, or writing quality.</footer>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+"use strict";
+/* ============ profiles (from five_spoke_analyzer rules.json container_defaults) ============ */
+const PROFILES = {
+  general:  {label:"General audience",       targetGrade:10, maxAvgSent:22, hardSent:28, maxParens500:5,  maxEmdash500:4, maxParaWords:150},
+  session:  {label:"Accessible handout",     targetGrade:9,  maxAvgSent:22, hardSent:26, maxParens500:4,  maxEmdash500:4, maxParaWords:130},
+  copy:     {label:"Web / product copy",    targetGrade:8,  maxAvgSent:18, hardSent:24, maxParens500:2,  maxEmdash500:3, maxParaWords:110},
+  essay:    {label:"Essay / blog",          targetGrade:12, maxAvgSent:28, hardSent:32, maxParens500:6,  maxEmdash500:4, maxParaWords:170},
+  technical:{label:"Technical / academic",  targetGrade:14, maxAvgSent:34, hardSent:40, maxParens500:10, maxEmdash500:3, maxParaWords:200}
+};
+/* ============ language rule sets (merged from rules.json + CLT ruleset) ============ */
+const RULES = {
+  banned: ["unlock your potential","transform your life","life-changing","revolutionary","guaranteed results"],
+  softCommands: ["you must","you need to","you should","fix your","you're failing at","you are failing at","you struggle with"],
+  reassurance: ["you're not alone","you are not alone","you're doing great","you are doing great","it's okay","be gentle with yourself","give yourself grace"],
+  moralizing: ["lazy","broken","irresponsible","undisciplined"],
+  absolutes: ["always","never","must","cannot"],
+  overclaim: ["now you have everything you need","this will change how you","now you have the tools to","this approach will change","you now know exactly"],
+  theory: ["theoretical","framework","empirical","citation","lineage","construct","mechanism","phenomenology","ontological","epistemological"],
+  hedges: ["perhaps","arguably","somewhat","rather","fairly","potentially","in some sense","to some extent","it could be argued"]
+};
+const ABSTRACT = /\b(schema|architecture|framework|system|process|capacity|function(?:ing)?|integration|distinction|orientation|model|regulation|interaction|component|dimension|layer|representation|construction|organization|paradigm|modality|conceptualization)\b/gi;
+const SUBORD = /\b(which|that|because|although|though|while|whereas|unless|despite|rather than|whereby|therefore|since)\b/gi;
+const COORD = /\b(and|but|or|yet|so)\b/gi;
+const CONNECTIVES = /\b(first|second|third|next|then|finally|for example|for instance|in other words|however|therefore|because|in practice|why this matters|start by)\b/i;
+const PASSIVE = /\b(?:is|are|was|were|be|been|being)\s+(?:\w+ed|born|begun|bitten|blown|broken|brought|built|bought|caught|chosen|done|drawn|driven|eaten|fallen|felt|found|forgotten|given|gone|grown|heard|held|hidden|hit|hurt|kept|known|laid|led|left|lent|lost|made|meant|met|paid|put|read|run|said|seen|sent|set|shown|shut|spoken|spent|stood|taken|taught|thought|told|understood|worn|written)\b/gi;
+const NOMINAL = /\b\w{6,}(?:tion|ment|ness|ance|ence|sion|ity)s?\b/gi;
+
+/* ============ core text utilities (ported from analyze_reading_level_hotspots_v8_2.py) ============ */
+function wordsOf(t){ return t.match(/[A-Za-z][A-Za-z'’\-]*/g) || []; }
+function splitSentences(t){
+  return t.replace(/\s+/g," ").split(/(?<=[.!?])\s+(?=[A-Z"'“‘(])/).map(s=>s.trim()).filter(Boolean);
+}
+function splitParas(t){ return t.split(/\n\s*\n/).map(p=>p.trim()).filter(Boolean); }
+function syllables(w){
+  w = w.toLowerCase().replace(/[^a-z]/g,"");
+  if(!w) return 0;
+  let n=0, prev=false;
+  for(const ch of w){ const v="aeiouy".includes(ch); if(v&&!prev)n++; prev=v; }
+  if(w.endsWith("e") && n>1) n--;
+  return Math.max(n,1);
+}
+function countMatches(t,re){ const m=t.match(re); return m?m.length:0; }
+function countTerms(t,terms){
+  let n=0, found=[];
+  for(const term of terms){
+    const re=new RegExp("\\b"+term.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\b","gi");
+    const m=t.match(re); if(m){ n+=m.length; found.push(term+" ×"+m.length); }
+  }
+  return {n,found};
+}
+
+/* ============ readability formulas ============ */
+function readability(nW,nS,nSyll,nComplex,nChars,nPoly){
+  const fre = 206.835 - 1.015*(nW/nS) - 84.6*(nSyll/nW);
+  const fk  = 0.39*(nW/nS) + 11.8*(nSyll/nW) - 15.59;
+  const fog = 0.4*((nW/nS) + 100*(nComplex/nW));
+  const smog = nS>=3 ? 1.0430*Math.sqrt(nPoly*(30/nS)) + 3.1291 : fk;
+  const cli = 0.0588*(nChars/nW*100) - 0.296*(nS/nW*100) - 15.8;
+  const ari = 4.71*(nChars/nW) + 0.5*(nW/nS) - 21.43;
+  const grades=[fk,fog,smog,cli,ari].sort((a,b)=>a-b);
+  const consensus = grades[2]; // median of 5
+  return {fre,fk,fog,smog,cli,ari,consensus};
+}
+function band(g){
+  if(g<6) return "Elementary";
+  if(g<9) return "Middle school";
+  if(g<13) return "High school / early college";
+  if(g<17) return "College / advanced";
+  return "Graduate+";
+}
+
+/* ============ sentence scoring (extended from sentence_features in v8.2) ============ */
+function scoreSentence(s, prof){
+  const wc = wordsOf(s).length;
+  const drivers=[];
+  let score=0;
+  if(wc > prof.hardSent){ score+=3; drivers.push(`${wc} words (limit ~${prof.hardSent})`); }
+  else if(wc > prof.maxAvgSent){ score+=2; drivers.push(`${wc} words — long`); }
+  const punct=(s.match(/[():;]/g)||[]).length;
+  if(punct>=2){ score+=2; drivers.push("nested punctuation ("+punct+")"); }
+  const sub=countMatches(s,SUBORD);
+  if(sub>=2){ score+=2; drivers.push("stacked clauses ("+sub+" subordinators)"); }
+  const coord=countMatches(s,COORD);
+  if(coord>=3){ score+=1; drivers.push("run-on chaining ("+coord+" and/but/or)"); }
+  const abs=countMatches(s,ABSTRACT);
+  if(abs>=2){ score+=2; drivers.push("abstract-term pileup ("+abs+")"); }
+  const nom=countMatches(s,NOMINAL);
+  if(nom>=3){ score+=1; drivers.push("nominalizations ("+nom+")"); }
+  const passive=countMatches(s,PASSIVE);
+  if(passive>=1){ score+=1; drivers.push("passive voice"); }
+  const vague=countMatches(s,/\b(this|that|it|these|those)\b/gi);
+  if(vague>=4){ score+=1; drivers.push("vague pronoun references ("+vague+")"); }
+  const em=(s.match(/—|--/g)||[]).length;
+  if(em>=2){ score+=1; drivers.push("multiple em-dash asides"); }
+  return {score, wc, drivers, sub, coord, abs, nom, passive};
+}
+function severity(score){ return score>=5 ? 2 : score>=2 ? 1 : 0; }
+
+/* ============ main analysis ============ */
+function analyze(text, profKey){
+  const prof=PROFILES[profKey];
+  const paras=splitParas(text);
+  const allWords=wordsOf(text);
+  const nW=allWords.length;
+  if(nW<10) return null;
+  let nSyll=0,nComplex=0,nPoly=0,nChars=0;
+  for(const w of allWords){
+    const sy=syllables(w); nSyll+=sy; nChars+=w.length;
+    if(sy>=3){ nPoly++; if(!/(?:ed|es|ing)$/.test(w.toLowerCase())||sy>=4) nComplex++; }
+  }
+  // sentences per paragraph, with global list
+  const sentences=[]; const paraInfo=[];
+  paras.forEach((p,pi)=>{
+    const sents=splitSentences(p);
+    const pWords=wordsOf(p).length;
+    const info={pi,words:pWords,sentIdx:[],hasConnective:CONNECTIVES.test(p),
+      overlong:pWords>prof.maxParaWords, isList:/^\s*[-*•\d]/.test(p)};
+    for(const s of sents){
+      const sc=scoreSentence(s,prof);
+      info.sentIdx.push(sentences.length);
+      sentences.push({text:s,para:pi,...sc,sev:severity(sc.score)});
+    }
+    paraInfo.push(info);
+  });
+  const nS=Math.max(sentences.length,1);
+  const R=readability(nW,nS,nSyll,nComplex,nChars,nPoly);
+  const avgSent=nW/nS;
+  const heavy=sentences.filter(s=>s.sev===2).length;
+  const elevated=sentences.filter(s=>s.sev===1).length;
+  const passiveTotal=sentences.reduce((a,s)=>a+s.passive,0);
+  const parens=countMatches(text,/[()]/g), emdash=countMatches(text,/—|--/g);
+  const per500=x=>x/nW*500;
+  // language flags
+  const flags={
+    banned:countTerms(text,RULES.banned),
+    softCommands:countTerms(text,RULES.softCommands),
+    reassurance:countTerms(text,RULES.reassurance),
+    moralizing:countTerms(text,RULES.moralizing),
+    absolutes:countTerms(text,RULES.absolutes),
+    overclaim:countTerms(text,RULES.overclaim),
+    theory:countTerms(text,RULES.theory),
+    hedges:countTerms(text,RULES.hedges)
+  };
+  const overlongParas=paraInfo.filter(p=>p.overlong&&!p.isList);
+  const noConnectiveParas=paraInfo.filter(p=>p.words>80&&!p.hasConnective&&!p.isList);
+  const abstractTotal=countMatches(text,ABSTRACT);
+  const undefinedTerms = abstractTotal>=4 && !/\b(that is|meaning|in other words|for example|for instance)\b/i.test(text);
+
+  /* composite score: four components, each 0–25 */
+  const cReadability=Math.max(0,Math.min(25, (R.consensus-prof.targetGrade)/8*25 ));
+  const cSentence=Math.min(25, (heavy*2.2+elevated*0.9)/nS*60 );
+  const structPenalty=(overlongParas.length*1.4+noConnectiveParas.length*1.0)/Math.max(paraInfo.length,1);
+  const cStructure=Math.min(25, structPenalty*28 + (undefinedTerms?4:0) + Math.max(0,per500(parens)-prof.maxParens500)*1.2 + Math.max(0,per500(emdash)-prof.maxEmdash500)*1.2 );
+  const flagCount=flags.banned.n*3+flags.softCommands.n*2+flags.moralizing.n*2+flags.overclaim.n*2+flags.reassurance.n+flags.absolutes.n*0.5+flags.hedges.n*0.5+flags.theory.n*0.4;
+  const cLanguage=Math.min(25, per500(flagCount)*2.4 );
+  const total=Math.round(cReadability+cSentence+cStructure+cLanguage);
+
+  return {prof,profKey,nW,nS,nParas:paras.length,R,avgSent,sentences,paraInfo,heavy,elevated,
+    passiveTotal,parens,emdash,per500,flags,overlongParas,noConnectiveParas,undefinedTerms,
+    abstractTotal,nComplex,readMin:Math.max(1,Math.round(nW/225)),
+    comps:{Readability:cReadability,Sentences:cSentence,Structure:cStructure,Language:cLanguage},
+    total};
+}
+function loadBand(t){
+  if(t<25) return {word:"Low complexity",color:"var(--ok)",expl:"Few friction signals appeared for the chosen target. Review only if the context calls for a lighter treatment."};
+  if(t<45) return {word:"Moderate complexity",color:"var(--warn)",expl:"Some potential friction signals appeared. The recommendations identify the most direct places to review."};
+  if(t<65) return {word:"High complexity",color:"var(--hot)",expl:"Multiple density or sentence-structure signals appeared. Start with the highest-ranked passages."};
+  return {word:"Very high complexity",color:"var(--hot)",expl:"Strong density and structure signals appeared. Consider chunking the text before polishing individual sentences."};
+}
+function componentColor(v){
+  if(v<=5) return "var(--ok)";
+  if(v<=10) return "var(--guard)";
+  if(v<=15) return "var(--warn)";
+  if(v<=20) return "var(--high)";
+  return "var(--hot)";
+}
+
+/* ============ reference anchors — real public-domain excerpts, scored by this same engine ============ */
+/* Sources: Project Gutenberg plain-text editions, out of copyright. Scored at "General" target so every anchor is comparable on one scale. */
+const ANCHORS = [
+  {id:"peter", title:"The Tale of Peter Rabbit", author:"Beatrix Potter, 1902",
+   text:"Once upon a time there were four little Rabbits, and their names were Flopsy, Mopsy, Cotton-tail, and Peter. They lived with their Mother in a sand-bank, underneath the root of a very big fir-tree. Now my dears, said old Mrs. Rabbit one morning, you may go into the fields or down the lane, but don't go into Mr. McGregor's garden: your Father had an accident there; he was put in a pie by Mrs. McGregor. Now run along, and don't get into mischief. I am going out. Then old Mrs. Rabbit took a basket and her umbrella, and went through the wood to the baker's. She bought a loaf of brown bread and five currant buns. Flopsy, Mopsy, and Cottontail, who were good little bunnies, went down the lane to gather blackberries. But Peter, who was very naughty, ran straight away to Mr. McGregor's garden, and squeezed under the gate! First he ate some lettuces and some French beans; and then he ate some radishes. And then, feeling rather sick, he went to look for some parsley."},
+  {id:"aesop", title:"Aesop's Fables — two fables", author:"trans. Townsend, 1867",
+   text:"A hungry Fox saw some fine bunches of Grapes hanging from a vine that was trained along a high trellis, and did his best to reach them by jumping as high as he could into the air. But it was all in vain, for they were just out of reach: so he gave up trying, and walked away with an air of dignity and unconcern, remarking, I thought those Grapes were ripe, but I see now they are quite sour. A Man and his Wife had the good fortune to possess a Goose which laid a Golden Egg every day. Lucky though they were, they soon began to think they were not getting rich fast enough, and, imagining the bird must be made of gold inside, they decided to kill it in order to secure the whole store of precious metal at once. But when they cut it open they found it was just like any other goose."},
+  {id:"tom", title:"The Adventures of Tom Sawyer", author:"Mark Twain, 1876",
+   text:"Tom! No answer. TOM! No answer. What's gone with that boy, I wonder? You TOM! No answer. The old lady pulled her spectacles down and looked over them about the room; then she put them up and looked out under them. She seldom or never looked through them for so small a thing as a boy; they were her state pair, the pride of her heart, and were built for style, not service. She looked perplexed for a moment, and then said, not fiercely, but still loud enough for the furniture to hear: Well, I lay if I get hold of you I'll— She did not finish, for by this time she was bending down and punching under the bed with the broom, and so she needed breath to punctuate the punches with. She resurrected nothing but the cat. I never did see the beat of that boy! She went to the open door and stood in it and looked out among the tomato vines and jimpson weeds that constituted the garden. No Tom. So she lifted up her voice at an angle calculated for distance and shouted: Y-o-u-u TOM!"},
+  {id:"pride", title:"Pride and Prejudice", author:"Jane Austen, 1813",
+   text:"It is a truth universally acknowledged, that a single man in possession of a good fortune must be in want of a wife. Elizabeth listened in silence, but was not convinced: their behaviour at the assembly had not been calculated to please in general; and with more quickness of observation and less pliancy of temper than her sister, and with a judgment, too, unassailed by any attention to herself, she was very little disposed to approve them. They were, in fact, very fine ladies; not deficient in good-humour when they were pleased, nor in the power of being agreeable where they chose it; but proud and conceited. They were rather handsome; had been educated in one of the first private seminaries in town; had a fortune of twenty thousand pounds; were in the habit of spending more than they ought, and of associating with people of rank; and were, therefore, in every respect entitled to think well of themselves and meanly of others. They were of a respectable family in the north of England; a circumstance more deeply impressed on their memories than that their brother's fortune and their own had been acquired by trade. Mr. Bingley inherited property to the amount of nearly a hundred thousand pounds from his father, who had intended to purchase an estate, but did not live to do it."},
+  {id:"twocities", title:"A Tale of Two Cities", author:"Charles Dickens, 1859",
+   text:"It was the best of times, it was the worst of times, it was the age of wisdom, it was the age of foolishness, it was the epoch of belief, it was the epoch of incredulity, it was the season of Light, it was the season of Darkness, it was the spring of hope, it was the winter of despair, we had everything before us, we had nothing before us, we were all going direct to Heaven, we were all going direct the other way, in short, the period was so far like the present period, that some of its noisiest authorities insisted on its being received, for good or for evil, in the superlative degree of comparison only. There were a king with a large jaw and a queen with a plain face, on the throne of England; there were a king with a large jaw and a queen with a fair face, on the throne of France. In both countries it was clearer than crystal to the lords of the State preserves of loaves and fishes, that things in general were settled for ever."},
+  {id:"declaration", title:"Declaration of Independence", author:"Continental Congress, 1776",
+   text:"When in the Course of human events, it becomes necessary for one people to dissolve the political bands which have connected them with another, and to assume, among the Powers of the earth, the separate and equal station to which the Laws of Nature and of Nature's God entitle them, a decent respect to the opinions of mankind requires that they should declare the causes which impel them to the separation. We hold these truths to be self-evident, that all men are created equal, that they are endowed by their Creator with certain unalienable Rights, that among these are Life, Liberty, and the pursuit of Happiness. That to secure these rights, Governments are instituted among Men, deriving their just powers from the consent of the governed. That whenever any Form of Government becomes destructive of these ends, it is the Right of the People to alter or to abolish it, and to institute new Government, laying its foundation on such principles and organizing its powers in such form, as to them shall seem most likely to effect their Safety and Happiness."},
+  {id:"kant", title:"Critique of Pure Reason — Preface", author:"Kant, trans. Meiklejohn, 1781/1855",
+   text:"Human reason, in one sphere of its cognition, is called upon to consider questions, which it cannot decline, as they are presented by its own nature, but which it cannot answer, as they transcend every faculty of the mind. It falls into this difficulty without any fault of its own. It begins with principles, which cannot be dispensed with in the field of experience, and the truth and sufficiency of which are, at the same time, insured by experience. With these principles it rises, in obedience to the laws of its own nature, to ever higher and more remote conditions. But it quickly discovers that, in this way, its labours must remain ever incomplete, because new questions never cease to present themselves; and thus it finds itself compelled to have recourse to principles which transcend the region of experience, while they are regarded by common sense without distrust. It thus falls into confusion and contradictions, from which it conjectures the presence of latent errors, which, however, it is unable to discover, because the principles it employs, transcending the limits of experience, cannot be tested by that criterion."}
+];
+ANCHORS.forEach(a=>{ const r=analyze(a.text,"general"); a.score = r ? r.total : 0; a.grade = r ? r.R.consensus : 0; });
+ANCHORS.sort((a,b)=>a.score-b.score);
+
+/* ============ recommendations engine ============ */
+function buildRecs(A){
+  const recs=[]; const P=A.prof;
+  const worst=[...A.sentences].sort((a,b)=>b.score-a.score);
+  if(A.heavy>0){
+    recs.push({lvl:"hot",cat:"Sentences",title:`Split or shorten ${A.heavy} heavy sentence${A.heavy>1?"s":""}`,
+      detail:`These carry the most load (highlighted rust in the reading pane). Break each into two or three sentences with one idea apiece. Worst offender (${worst[0].wc} words):`,
+      ex:worst[0].text});
+  }
+  if(A.R.consensus>P.targetGrade+1.5){
+    recs.push({lvl:"hot",cat:"Readability",title:`Reading level is ~grade ${A.R.consensus.toFixed(1)}; target for “${P.label}” is ${P.targetGrade}`,
+      detail:"Biggest levers: shorter sentences and fewer multi-syllable abstractions. Swap latinate nouns for plain verbs (e.g., “utilization” → “use”, “implementation” → “doing it”)."});
+  }
+  if(A.avgSent>P.maxAvgSent){
+    recs.push({lvl:"hot",cat:"Sentences",title:`Average sentence is ${A.avgSent.toFixed(1)} words (limit ${P.maxAvgSent} for this container)`,
+      detail:"Aim for rhythm: one long sentence per paragraph at most, buffered by short ones."});
+  }
+  if(A.overlongParas.length>0){
+    const p=A.overlongParas[0];
+    recs.push({lvl:"warn",cat:"Structure",title:`${A.overlongParas.length} paragraph${A.overlongParas.length>1?"s":""} over ${P.maxParaWords} words — missing chunking`,
+      detail:"Long unbroken paragraphs can make structure harder to scan. Split at the natural topic shift, or convert the middle into a short list. First offender starts:",
+      ex:A.sentences[p.sentIdx[0]] ? A.sentences[p.sentIdx[0]].text : ""});
+  }
+  if(A.noConnectiveParas.length>0){
+    recs.push({lvl:"warn",cat:"Structure",title:`${A.noConnectiveParas.length} longer paragraph${A.noConnectiveParas.length>1?"s lack":" lacks"} signpost connectives`,
+      detail:"No “first / next / for example / why this matters” anywhere in the paragraph. Add one signpost so the reader knows where they are in the argument."});
+  }
+  if(A.undefinedTerms){
+    recs.push({lvl:"warn",cat:"Structure",title:"Abstract terms with no grounding",
+      detail:`${A.abstractTotal} abstract/theory terms appear with no “for example”, “in other words”, or “meaning…” anywhere. Anchor at least the first big abstraction to a concrete instance.`});
+  }
+  if(A.passiveTotal>=3){
+    recs.push({lvl:"warn",cat:"Sentences",title:`${A.passiveTotal} passive constructions`,
+      detail:"Passives hide the actor and add decode time. Rewrite the ones where who-does-what matters."});
+  }
+  const p500=A.per500(A.parens);
+  if(p500>P.maxParens500){
+    recs.push({lvl:"warn",cat:"Structure",title:`Parenthetical density ${p500.toFixed(1)}/500 words (limit ${P.maxParens500})`,
+      detail:"Each aside forks the reader's attention. Promote the important ones to full sentences; delete the rest."});
+  }
+  const e500=A.per500(A.emdash);
+  if(e500>P.maxEmdash500){
+    recs.push({lvl:"warn",cat:"Structure",title:`Em-dash density ${e500.toFixed(1)}/500 words (limit ${P.maxEmdash500})`,
+      detail:"Same problem as parentheticals — mid-sentence detours. Keep the best one per section."});
+  }
+  if(A.flags.banned.n>0) recs.push({lvl:"hot",cat:"Language",title:"Promotional or vague claims",detail:"These phrases can sound inflated or underspecified: "+A.flags.banned.found.join(", ")+". Replace them with a concrete, supportable claim."});
+  if(A.flags.softCommands.n>0) recs.push({lvl:"warn",cat:"Language",title:"Soft-command phrasing ("+A.flags.softCommands.n+")",detail:"“You must / you need to / you should” reads as pressure. Reframe as mechanism or option: “One way to lower the cost here is…”. Found: "+A.flags.softCommands.found.join(", ")});
+  if(A.flags.moralizing.n>0) recs.push({lvl:"hot",cat:"Language",title:"Moralizing labels",detail:"Found: "+A.flags.moralizing.found.join(", ")+". Describe the observable difficulty or mechanism instead of assigning character."});
+  if(A.flags.overclaim.n>0) recs.push({lvl:"warn",cat:"Language",title:"Overclaiming resolution",detail:"Found: "+A.flags.overclaim.found.join(", ")+". Dial back to what the reader can actually verify."});
+  if(A.flags.hedges.n>=4) recs.push({lvl:"info",cat:"Language",title:A.flags.hedges.n+" hedges",detail:"Some hedging is honest; this much is noise. Cut the hedges that don't change the claim."});
+  if(recs.length===0) recs.push({lvl:"info",cat:null,title:"Nothing to fix at this target",detail:"All checks passed for “"+P.label+"”. If you want it even lighter, switch the target to a stricter container and re-check."});
+  return recs;
+}
+
+/* ============ report + AI prompt ============ */
+function fmtReport(A){
+  const B=loadBand(A.total);
+  const L=[
+    "# Text Complexity Report","",
+    `- Date: ${new Date().toISOString().slice(0,10)}`,
+    `- Target container: ${A.prof.label}`,
+    `- **Complexity score: ${A.total}/100 — ${B.word}**`,
+    `- Consensus grade level: ${A.R.consensus.toFixed(1)} (${band(A.R.consensus)}) | target ≤ ${A.prof.targetGrade}`,
+    `- ${A.nW} words · ${A.nS} sentences · ${A.nParas} paragraphs · ~${A.readMin} min read`,
+    "",
+    "## Component scores (0–25 each)",
+    ...Object.entries(A.comps).map(([k,v])=>`- ${k}: ${v.toFixed(1)}`),
+    "",
+    "## Readability formulas",
+    `- Flesch Reading Ease: ${A.R.fre.toFixed(1)}`,
+    `- Flesch-Kincaid: ${A.R.fk.toFixed(1)} | Gunning Fog: ${A.R.fog.toFixed(1)} | SMOG: ${A.R.smog.toFixed(1)} | Coleman-Liau: ${A.R.cli.toFixed(1)} | ARI: ${A.R.ari.toFixed(1)}`,
+    "",
+    "## Sentence load",
+    `- Heavy: ${A.heavy} | Elevated: ${A.elevated} | Avg length: ${A.avgSent.toFixed(1)} words | Passive: ${A.passiveTotal}`,
+    ""
+  ];
+  const reviewed=Object.entries(judgments).sort((a,b)=>+a[0]-+b[0]);
+  L.push("## Reviewer feedback");
+  if(reviewed.length===0){
+    L.push("- No sentence flags were reviewed. Labels are human judgments, not part of the automatic score.");
+  } else {
+    const counts=judgmentCounts();
+    L.push(`- Reviewed ${reviewed.length}/${A.sentences.filter(s=>s.sev>0).length} flagged sentences: ${counts.useful} useful · ${counts.intentional} intentional density · ${counts.noise} noise`);
+    reviewed.forEach(([i,label])=>L.push(`- **${JUDGMENT_LABELS[label]}** — sentence ${+i+1}: “${A.sentences[+i].text}”`));
+  }
+  L.push("","## Recommendations");
+  for(const r of buildRecs(A)){ L.push(`- **[${r.lvl}] ${r.title}** — ${r.detail}${r.ex? " Example: “"+r.ex+"”":""}`); }
+  L.push("","## Heaviest sentences");
+  [...A.sentences].filter(s=>s.sev>0).sort((a,b)=>b.score-a.score).slice(0,10)
+    .forEach(s=>L.push(`- (${s.score}) “${s.text}” — ${s.drivers.join("; ")}`));
+  return L.join("\n");
+}
+function fmtPrompt(A,text){
+  const B=loadBand(A.total);
+  const worst=[...A.sentences].filter(s=>s.sev>0).sort((a,b)=>b.score-a.score).slice(0,8);
+  return [
+"You are a plain-language editor. Rewrite the text below to reduce avoidable reading friction while preserving meaning, voice, and all factual content.",
+"",
+`Target container: ${A.prof.label} — max avg sentence ${A.prof.maxAvgSent} words, target grade level ${A.prof.targetGrade}, paragraphs under ${A.prof.maxParaWords} words.`,
+`Current state: load ${A.total}/100 (${B.word}), consensus grade ${A.R.consensus.toFixed(1)}, ${A.heavy} heavy + ${A.elevated} elevated sentences, avg sentence ${A.avgSent.toFixed(1)} words.`,
+"",
+"Rules:",
+"1. One idea per sentence. Split anything over "+A.prof.hardSent+" words.",
+"2. Preserve the author's voice. Avoid hype, unsupported promises, and unnecessary reassurance filler.",
+"3. Prefer plain verbs over nominalizations. Active voice unless the actor truly doesn't matter.",
+"4. Chunk long paragraphs; add signposts (first / next / for example / why this matters) where the argument turns.",
+"5. Ground abstractions: the first abstract term in each section gets a concrete example.",
+"6. Do not summarize or drop content. Same information, lower decode cost.",
+"",
+"Sentences flagged heaviest (fix these first):",
+...worst.map(s=>`- “${s.text}” [${s.drivers.join("; ")}]`),
+"",
+"TEXT TO REWRITE:",
+"---",text,"---"
+].join("\n");
+}
+
+/* ============ rendering ============ */
+const $=id=>document.getElementById(id);
+let current=null;
+let judgments={};
+let sourceSignature="";
+const JUDGMENT_LABELS={useful:"Useful flag",intentional:"Intentional density",noise:"Noise / false positive"};
+function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+
+function judgmentCounts(){
+  const counts={useful:0,intentional:0,noise:0};
+  Object.values(judgments).forEach(v=>{ if(counts[v]!==undefined) counts[v]++; });
+  return counts;
+}
+function updateReviewSummary(){
+  if(!current) return;
+  const reviewed=Object.keys(judgments).length;
+  const flagged=current.sentences.filter(s=>s.sev>0).length;
+  const c=judgmentCounts();
+  $("reviewSummary").textContent=reviewed
+    ? `Review: ${reviewed}/${flagged} flags labeled · ${c.useful} useful · ${c.intentional} intentional · ${c.noise} noise`
+    : `Review flagged sentences and label them Useful, Intentional, or Noise; labels appear in the report.`;
+}
+
+const ALL_FLAG_TERMS=[].concat(RULES.banned,RULES.softCommands,RULES.reassurance,RULES.moralizing,RULES.absolutes,RULES.overclaim,RULES.theory,RULES.hedges)
+  .map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).sort((a,b)=>b.length-a.length);
+const FLAG_RE = ALL_FLAG_TERMS.length ? new RegExp("\\b("+ALL_FLAG_TERMS.join("|")+")\\b","gi") : null;
+function highlightTerms(raw){
+  if(!FLAG_RE) return esc(raw);
+  FLAG_RE.lastIndex=0;
+  let out="",last=0,m;
+  while((m=FLAG_RE.exec(raw))){
+    out+=esc(raw.slice(last,m.index));
+    out+=`<mark class="term-hl" data-term="${esc(m[0].toLowerCase())}">${esc(m[0])}</mark>`;
+    last=FLAG_RE.lastIndex;
+  }
+  out+=esc(raw.slice(last));
+  return out;
+}
+
+/* per-driver plain-language fix tactic */
+function tacticFor(d){
+  if(/words \(limit/.test(d)) return "Split into two sentences at the first natural clause break.";
+  if(/words — long/.test(d)) return "Borderline length — a mid-sentence break would help.";
+  if(/nested punctuation/.test(d)) return "Pull the parenthetical or aside out into its own sentence, or cut it.";
+  if(/stacked clauses/.test(d)) return "Break the subordinate clauses apart — state one idea, then the next.";
+  if(/run-on chaining/.test(d)) return "Replace one of the joining words (and/but/or) with a period.";
+  if(/abstract-term pileup/.test(d)) return "Ground the abstraction with a concrete example right after it.";
+  if(/nominalizations/.test(d)) return "Turn the “-tion/-ment” nouns back into verbs (e.g., “implementation” → “doing it”).";
+  if(/passive voice/.test(d)) return "Name who's doing the action; switch to active voice.";
+  if(/vague pronoun/.test(d)) return "Replace “this / that / it” with the actual noun it refers to.";
+  if(/em-dash asides/.test(d)) return "Keep one aside, cut the rest, or promote it to its own sentence.";
+  return "Reads heavier than the target allows — tighten or split.";
+}
+function buildFixCard(i){
+  const s=current.sentences[i];
+  if(s.sev===0) return `<strong>Sentence ${i+1}</strong> — ${s.wc} words. Reads fine, nothing to fix.`;
+  const tactics=s.drivers.map(d=>`<li><b>${esc(d)}</b> — ${esc(tacticFor(d))}</li>`).join("");
+  const buttons=Object.entries(JUDGMENT_LABELS).map(([key,label])=>
+    `<button type="button" class="judgment-btn${judgments[i]===key?" active":""}" data-judgment="${key}" data-i="${i}" aria-pressed="${judgments[i]===key}">${label}</button>`).join("");
+  return `<div class="fixcard"><div class="fq">“${esc(s.text)}”</div><ul>${tactics}</ul>
+    <button type="button" class="scopedPromptBtn" data-i="${i}">Copy fix prompt for just this sentence</button>
+    <div class="judgment"><span class="label">Was this flag useful?</span><div class="judgment-row">${buttons}</div></div></div>`;
+}
+function fmtScopedPrompt(A,i){
+  const s=A.sentences[i];
+  const p=A.paraInfo.find(pp=>pp.sentIdx.includes(i));
+  const paraText=p?p.sentIdx.map(idx=>A.sentences[idx].text).join(" "):s.text;
+  return ["Rewrite ONLY the sentence below to reduce avoidable reading friction. Keep the meaning and voice; do not summarize, and do not touch anything outside this sentence.",
+    "",`Why it's flagged: ${s.drivers.join("; ")}`,"",
+    "Sentence to rewrite:",`"${s.text}"`,"",
+    "Paragraph it sits in (context only — do not rewrite this part):",paraText].join("\n");
+}
+
+/* anchor gauge ticks + strip (static; computed once) */
+function tickXY(score){
+  const ang=(score/100)*2*Math.PI;
+  return {x:(60+50*Math.sin(ang)).toFixed(1), y:(60-50*Math.cos(ang)).toFixed(1)};
+}
+function buildAnchorUI(){
+  $("anchorTicks").innerHTML=ANCHORS.map(a=>{
+    const p=tickXY(a.score);
+    return `<circle cx="${p.x}" cy="${p.y}" r="3" fill="var(--accent)" opacity=".55"><title>${esc(a.title)} — ${a.score}/100</title></circle>`;
+  }).join("");
+  $("anchorRow").innerHTML=ANCHORS.map(a=>
+    `<button type="button" class="anchorbtn" data-id="${a.id}" title="Load this excerpt into the input">
+      <span class="t">${esc(a.title)}</span><span class="n">${esc(a.author)} · ${a.score}/100 · grade ${a.grade.toFixed(1)}</span></button>`).join("");
+}
+function markNearestAnchor(score){
+  let best=null,bd=Infinity;
+  ANCHORS.forEach(a=>{ const d=Math.abs(a.score-score); if(d<bd){bd=d;best=a.id;} });
+  document.querySelectorAll("#anchorRow .anchorbtn").forEach(b=>b.classList.toggle("here",b.dataset.id===best));
+}
+
+function render(){
+  const text=$("input").value;
+  if(text!==sourceSignature){ judgments={}; sourceSignature=text; }
+  const A=analyze(text,$("profile").value);
+  current=A;
+  const w=wordsOf(text).length;
+  $("metaWords").textContent=w+" words";
+  $("metaTime").textContent="~"+Math.max(w?1:0,Math.round(w/225))+" min read";
+  const cards=["verdictCard","metricsCard","actionsCard","readerCard","recCard","flagCard"];
+  if(!A){ cards.forEach(c=>$(c).hidden=true); return; }
+  cards.forEach(c=>$(c).hidden=false);
+
+  /* verdict */
+  const B=loadBand(A.total);
+  $("bandWord").textContent=B.word; $("bandWord").style.color=B.color;
+  $("bandExpl").textContent=B.expl+" Target: "+A.prof.label+".";
+  $("gaugeNum").textContent=A.total;
+  const arc=$("gaugeArc"); const C=314.16;
+  arc.style.strokeDashoffset=(C-(A.total/100)*C).toFixed(1);
+  arc.style.stroke=B.color;
+  const yp=tickXY(A.total);
+  $("youTick").setAttribute("cx",yp.x); $("youTick").setAttribute("cy",yp.y);
+  $("youTick").style.display="block";
+  markNearestAnchor(A.total);
+  $("compbars").innerHTML=Object.entries(A.comps).map(([k,v])=>{
+    const names={Readability:"Reading level pressure",Sentences:"Sentence-level load",Structure:"Structure & chunking",Language:"Voice / language flags"};
+    return `<div class="compbar" data-cat="${k}" title="Click to jump to related recommendations"><span>${names[k]}</span><span class="track"><span class="fill" style="width:${(v/25*100).toFixed(0)}%;background:${componentColor(v)}"></span></span><span class="num">${v.toFixed(0)}/25</span></div>`;
+  }).join("");
+
+  /* tiles */
+  const tile=(v,k,cls)=>`<div class="tile ${cls||""}"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  $("tiles").innerHTML=[
+    tile(A.R.consensus.toFixed(1),"Consensus grade level",A.R.consensus>A.prof.targetGrade+1.5?"flag":"good"),
+    tile(A.R.fre.toFixed(0),"Flesch Reading Ease",A.R.fre<50?"flag":A.R.fre>=60?"good":""),
+    tile(A.R.fk.toFixed(1),"Flesch-Kincaid grade"),
+    tile(A.R.fog.toFixed(1),"Gunning Fog"),
+    tile(A.R.smog.toFixed(1),"SMOG"),
+    tile(A.R.cli.toFixed(1),"Coleman-Liau"),
+    tile(A.avgSent.toFixed(1),"Avg sentence (words)",A.avgSent>A.prof.maxAvgSent?"flag":"good"),
+    tile(A.heavy,"Heavy sentences",A.heavy>0?"flag":"good"),
+    tile(A.elevated,"Elevated sentences",A.elevated>A.nS*0.3?"flag":""),
+    tile(A.passiveTotal,"Passive constructions",A.passiveTotal>=3?"flag":""),
+    tile((A.nComplex/A.nW*100).toFixed(0)+"%","Complex words (3+ syll)"),
+    tile(A.nParas,"Paragraphs"),
+  ].join("");
+
+  /* reader + spine */
+  const reader=$("reader"), spine=$("spine");
+  let html=""; let si=0;
+  for(const p of A.paraInfo){
+    html+="<p>";
+    for(const idx of p.sentIdx){
+      const s=A.sentences[idx];
+      html+=`<span class="s${s.sev?" sev"+s.sev:""}${judgments[idx]?" judged-"+judgments[idx]:""}" data-i="${idx}" id="sent-${idx}">${highlightTerms(s.text)}</span> `;
+    }
+    html+="</p>";
+  }
+  reader.innerHTML=html;
+  spine.innerHTML=A.sentences.map((s,i)=>{
+    const c=s.sev===2?"var(--hot)":s.sev===1?"var(--warn)":"var(--line)";
+    return `<button class="cell" data-i="${i}" style="background:${c}" aria-label="Sentence ${i+1}${s.sev?", flagged":""}" title="Sentence ${i+1}"></button>`;
+  }).join("");
+  $("inspector").textContent="Click any highlighted sentence to see what makes it heavy.";
+  updateReviewSummary();
+
+  /* recs */
+  $("recs").innerHTML=buildRecs(A).map(r=>
+    `<div class="rec ${r.lvl}" data-cat="${r.cat||""}"><h3>${esc(r.title)}</h3><p>${esc(r.detail)}</p>${r.ex?`<div class="ex">“${esc(r.ex)}”</div>`:""}</div>`).join("");
+
+  /* flags */
+  const chipDefs=[
+    ["banned","Promotional / vague claims","hot"],["moralizing","Moralizing labels","hot"],
+    ["softCommands","Soft commands","warn"],["overclaim","Overclaiming","warn"],
+    ["reassurance","Reassurance filler","warn"],["absolutes","Absolutes","warn"],
+    ["hedges","Hedges",""],["theory","Theory-mode markers",""]
+  ];
+  const chips=chipDefs.map(([k,label,cls])=>{
+    const f=current.flags[k];
+    if(f.n===0) return "";
+    return `<span class="chip ${cls}" data-key="${k}" title="${esc(f.found.join(", "))} — click to jump to it">${label} <b>${f.n}</b></span>`;
+  }).filter(Boolean).join("");
+  $("chips").innerHTML=chips||`<span class="empty">No voice or language flags. Clean.</span>`;
+}
+
+function inspect(i){
+  document.querySelectorAll(".s.active").forEach(el=>el.classList.remove("active"));
+  const el=$("sent-"+i);
+  if(el){ el.classList.add("active"); el.scrollIntoView({block:"center",behavior:"smooth"}); }
+  $("inspector").innerHTML = buildFixCard(i);
+}
+function setJudgment(i,label){
+  if(!current||!current.sentences[i]||current.sentences[i].sev===0) return;
+  if(judgments[i]===label) delete judgments[i]; else judgments[i]=label;
+  const el=$("sent-"+i);
+  if(el){
+    el.classList.remove("judged-useful","judged-intentional","judged-noise");
+    if(judgments[i]) el.classList.add("judged-"+judgments[i]);
+  }
+  $("inspector").innerHTML=buildFixCard(i);
+  updateReviewSummary();
+}
+let jumpState={};
+function jumpToFlag(key){
+  const f=current&&current.flags[key];
+  if(!f||f.n===0) return;
+  const termSet=new Set(f.found.map(x=>x.split(" ×")[0].toLowerCase()));
+  const marks=Array.from(document.querySelectorAll("#reader mark.term-hl")).filter(m=>termSet.has(m.dataset.term));
+  if(marks.length===0) return;
+  jumpState[key]=((jumpState[key]||0)+1)%marks.length;
+  const el=marks[jumpState[key]];
+  el.scrollIntoView({block:"center",behavior:"smooth"});
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+}
+function pulseCat(cat){
+  const els=document.querySelectorAll(`#recs .rec[data-cat="${cat}"]`);
+  if(els.length===0) return;
+  els[0].scrollIntoView({block:"center",behavior:"smooth"});
+  els.forEach(el=>{ el.classList.remove("pulse"); void el.offsetWidth; el.classList.add("pulse"); });
+}
+document.addEventListener("click",e=>{
+  const judgmentBtn=e.target.closest(".judgment-btn");
+  if(judgmentBtn){ setJudgment(+judgmentBtn.dataset.i,judgmentBtn.dataset.judgment); return; }
+  const spb=e.target.closest(".scopedPromptBtn");
+  if(spb&&current){ copyText(fmtScopedPrompt(current,+spb.dataset.i),"Sentence fix prompt copied"); return; }
+  const anchorBtn=e.target.closest(".anchorbtn");
+  if(anchorBtn){ const a=ANCHORS.find(x=>x.id===anchorBtn.dataset.id); if(a){ $("input").value=a.text; render(); toast("Loaded: "+a.title); } return; }
+  const chip=e.target.closest(".chip[data-key]");
+  if(chip){ jumpToFlag(chip.dataset.key); return; }
+  const cb=e.target.closest(".compbar[data-cat]");
+  if(cb){ pulseCat(cb.dataset.cat); return; }
+  const t=e.target.closest("[data-i]");
+  if(t&&current) inspect(+t.dataset.i);
+});
+
+/* ============ wiring ============ */
+let timer=null;
+$("input").addEventListener("input",()=>{ clearTimeout(timer); timer=setTimeout(render,350); });
+$("profile").addEventListener("change",()=>{ judgments={}; render(); toast("Target changed; review labels reset"); });
+$("clearBtn").addEventListener("click",()=>{ $("input").value=""; render(); });
+function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); setTimeout(()=>t.classList.remove("show"),1800); }
+function copyText(txt,msg){
+  navigator.clipboard.writeText(txt).then(()=>toast(msg)).catch(()=>{
+    const ta=document.createElement("textarea"); ta.value=txt; document.body.appendChild(ta);
+    ta.select(); document.execCommand("copy"); ta.remove(); toast(msg);
+  });
+}
+$("copyReport").addEventListener("click",()=>{ if(current) copyText(fmtReport(current),"Report copied"); });
+$("copyPrompt").addEventListener("click",()=>{ if(current) copyText(fmtPrompt(current,$("input").value),"AI rewrite prompt copied"); });
+$("dlReport").addEventListener("click",()=>{
+  if(!current) return;
+  const blob=new Blob([fmtReport(current)],{type:"text/markdown"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="complexity-report-"+new Date().toISOString().slice(0,10)+".md";
+  a.click(); URL.revokeObjectURL(a.href);
+});
+$("sampleBtn").addEventListener("click",()=>{
+  $("input").value=`The implementation of a municipal heat-response strategy requires coordinated attention to infrastructure, public communication, transportation access, and the uneven distribution of environmental risk, particularly when existing emergency-management systems were designed around short disruptions rather than prolonged periods of extreme temperature.
+
+Local agencies should recognize that opening a cooling center does not by itself establish practical access. Residents may still face limited transit schedules, unclear eligibility information, inaccessible entrances, conflicting work obligations, or uncertainty about whether medication and mobility equipment can be accommodated.
+
+An effective plan therefore needs both physical sites and a communication pathway that explains who can use them, when they are open, how to get there, and what support is available. For example, a neighborhood notice could pair the nearest cooling-center address with bus routes, operating hours, accessibility details, and a phone number for questions.`;
+  render();
+});
+
+buildAnchorUI();
+</script>
+</body>
+</html>
